@@ -1,5 +1,7 @@
+/// <reference types="astro/client" />
+
 /**
- * Field Notes — maps GitHub public events to feed items at build time.
+ * Field Notes — maps public GitHub events, search results, and repos at build time.
  *
  * Event mapping (per the design handoff):
  * - PushEvent      → Push badge, latest commit message, up to 3 commits, compare link
@@ -11,8 +13,6 @@
  * Notes on the public events API:
  * - PR payloads are slim (no title, html_url or stats), so each PR event is
  *   enriched with one fetch to the pull request itself.
- * - CreateEvent payloads carry the description but not the repo language, so
- *   new-repo items fetch the repository for it.
  *
  * Set GITHUB_TOKEN to lift the 60 req/hr unauthenticated limit (CI provides one).
  * Private repos are excluded: the public events endpoint only returns public
@@ -20,7 +20,7 @@
  * private repository.
  */
 
-export type NoteKind = 'push' | 'pr' | 'release' | 'repo';
+export type NoteKind = 'push' | 'pr' | 'release' | 'repo' | 'issue';
 
 export interface FieldNote {
   kind: NoteKind;
@@ -41,11 +41,13 @@ const KINDS: Record<NoteKind, { kindLabel: string; tone: FieldNote['tone'] }> = 
   pr: { kindLabel: 'Pull request', tone: 'sage' },
   release: { kindLabel: 'Release', tone: 'gold' },
   repo: { kindLabel: 'New repo', tone: 'outline' },
+  issue: { kindLabel: 'Issue', tone: 'outline' },
 };
 
-const MAX_ITEMS = 8;
-const MAX_PAGES = 3; // 90 events scanned, newest first
-const REPO_WINDOW_DAYS = 90; // matches the events API window
+export const HOMEPAGE_NOTES = 8;
+const PAGE_SIZE = 100;
+const MAX_EVENT_PAGES = 3; // GitHub exposes up to 300 public events.
+const EVENT_LOOKUP_CONCURRENCY = 10;
 const ZERO_SHA = /^0+$/;
 
 interface GhEvent {
@@ -123,7 +125,7 @@ interface Candidate {
   build: () => Promise<FieldNote | null>;
 }
 
-function mapEvent(event: GhEvent): Candidate | null {
+function mapEvent(event: GhEvent, fetchDetail: typeof fetchJson): Candidate | null {
   const base = {
     ts: event.created_at,
     date: formatDate(event.created_at),
@@ -145,7 +147,7 @@ function mapEvent(event: GhEvent): Candidate | null {
           // Some public push events omit size/commits — resolve via the API.
           if (messages.length === 0 && payload.head) {
             if (payload.before && !ZERO_SHA.test(payload.before)) {
-              const cmp = await fetchJson<{
+              const cmp = await fetchDetail<{
                 total_commits: number;
                 commits: { commit: { message: string } }[];
               }>(
@@ -156,7 +158,7 @@ function mapEvent(event: GhEvent): Candidate | null {
                 messages = cmp.commits.map((c) => firstLine(c.commit.message));
               }
             } else {
-              const commit = await fetchJson<{ commit: { message: string } }>(
+              const commit = await fetchDetail<{ commit: { message: string } }>(
                 `https://api.github.com/repos/${event.repo.name}/commits/${payload.head}`,
               );
               if (commit) {
@@ -193,7 +195,7 @@ function mapEvent(event: GhEvent): Candidate | null {
       return {
         ...base,
         build: async () => {
-          const pr = await fetchJson<FullPr>(apiUrl);
+          const pr = await fetchDetail<FullPr>(apiUrl);
           if (!pr) return null;
           // Private repos never appear in the public events feed, but guard the
           // enrichment fetches too — a token with broader read scope must not
@@ -247,25 +249,39 @@ function mapEvent(event: GhEvent): Candidate | null {
 
 async function fetchEventNotes(user: string): Promise<FieldNote[]> {
   const candidates: Candidate[] = [];
+  // shortcut: reserve 10 of the anonymous 60 requests for source pages; use a token for more detail lookups.
+  const lookupLimit = apiHeaders().Authorization ? Infinity : 50;
+  let lookups = 0;
+  const fetchDetail = async <T>(url: string): Promise<T | null> => {
+    if (lookups++ >= lookupLimit) return null;
+    return fetchJson<T>(url);
+  };
 
   try {
-    for (let page = 1; page <= MAX_PAGES && candidates.length < MAX_ITEMS; page++) {
+    for (let page = 1; page <= MAX_EVENT_PAGES; page++) {
       const events = await fetchJson<GhEvent[]>(
-        `https://api.github.com/users/${user}/events/public?per_page=30&page=${page}`,
+        `https://api.github.com/users/${user}/events/public?per_page=${PAGE_SIZE}&page=${page}`,
       );
-      if (!events || events.length === 0) break;
+      if (!events) break;
       for (const event of events) {
-        const candidate = mapEvent(event);
+        const candidate = mapEvent(event, fetchDetail);
         if (candidate) candidates.push(candidate);
       }
+      if (events.length < PAGE_SIZE) break;
     }
   } catch {
     // Network or rate-limit failure — the page renders its empty state.
     return [];
   }
 
-  const notes = await Promise.all(candidates.map((candidate) => candidate.build()));
-  return notes.filter((note): note is FieldNote => note !== null);
+  const notes: FieldNote[] = [];
+  for (let start = 0; start < candidates.length; start += EVENT_LOOKUP_CONCURRENCY) {
+    const batch = candidates.slice(start, start + EVENT_LOOKUP_CONCURRENCY);
+    for (const note of await Promise.all(batch.map((candidate) => candidate.build()))) {
+      if (note) notes.push(note);
+    }
+  }
+  return notes;
 }
 
 /**
@@ -273,14 +289,16 @@ async function fetchEventNotes(user: string): Promise<FieldNote[]> {
  * lags it by hours and sometimes never publishes a repo's own creation.
  */
 async function fetchRepoNotes(user: string): Promise<FieldNote[]> {
-  const repos = await fetchJson<
-    { name: string; description: string | null; language: string | null; created_at: string }[]
-  >(`https://api.github.com/users/${user}/repos?sort=created&direction=desc&per_page=10`);
-  if (!repos) return [];
+  const repos = await fetchPages((page) => fetchJson<{
+    name: string;
+    description: string | null;
+    language: string | null;
+    created_at: string;
+    private: boolean;
+  }[]>(`https://api.github.com/users/${user}/repos?type=owner&per_page=${PAGE_SIZE}&page=${page}`));
 
-  const cutoff = Date.now() - REPO_WINDOW_DAYS * 86_400_000;
   return repos
-    .filter((repo) => Date.parse(repo.created_at) > cutoff)
+    .filter((repo) => repo.private === false)
     .map((repo) => ({
       ...KINDS.repo,
       kind: 'repo' as const,
@@ -296,15 +314,78 @@ async function fetchRepoNotes(user: string): Promise<FieldNote[]> {
     }));
 }
 
-export async function fetchFieldNotes(user: string): Promise<FieldNote[]> {
-  const [events, repos] = await Promise.all([fetchEventNotes(user), fetchRepoNotes(user)]);
+async function fetchPages<T>(fetchPage: (page: number) => Promise<T[] | null>, maxPages = Infinity): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const batch = await fetchPage(page);
+    if (!batch) return [];
+    items.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return items;
+}
+
+interface SearchItem {
+  title: string;
+  html_url: string;
+  repository_url: string;
+  created_at: string;
+  state: 'open' | 'closed';
+  pull_request?: { merged_at: string | null };
+}
+
+async function fetchSearchNotes(user: string, kind: 'pr' | 'issue'): Promise<FieldNote[]> {
+  const query = encodeURIComponent(`author:${user} is:public is:${kind}`);
+  // shortcut: Search exposes 1,000 results per query; partition by date if the account reaches that cap.
+  const items = await fetchPages(async (page) => {
+    const result = await fetchJson<{ items: SearchItem[]; incomplete_results: boolean }>(
+      `https://api.github.com/search/issues?q=${query}&sort=created&order=desc&per_page=${PAGE_SIZE}&page=${page}`,
+    );
+    return result && !result.incomplete_results ? result.items : null;
+  }, 10);
+
+  return items.map((item) => {
+    const repo = item.repository_url.replace('https://api.github.com/repos/', '');
+    const merged = item.pull_request?.merged_at;
+    const ts = merged || item.created_at;
+    const state = merged ? 'Merged' : item.state === 'closed' && kind === 'pr' ? 'Closed' : 'Opened';
+    return {
+      ...KINDS[kind],
+      kind,
+      ts,
+      date: formatDate(ts),
+      repo,
+      title: item.title,
+      summary: `${state} · ${repo.split('/')[1] ?? repo}`,
+      commits: [],
+      url: item.html_url,
+    };
+  });
+}
+
+const notesByUser = new Map<string, Promise<FieldNote[]>>();
+
+export function fetchFieldNotes(user: string): Promise<FieldNote[]> {
+  if (import.meta.env?.DEV) return loadFieldNotes(user);
+  let notes = notesByUser.get(user);
+  if (!notes) {
+    notes = loadFieldNotes(user);
+    notesByUser.set(user, notes);
+  }
+  return notes;
+}
+
+async function loadFieldNotes(user: string): Promise<FieldNote[]> {
+  const [events, repos, prs, issues] = await Promise.all([
+    fetchEventNotes(user), fetchRepoNotes(user), fetchSearchNotes(user, 'pr'), fetchSearchNotes(user, 'issue'),
+  ]);
   const seen = new Set<string>();
-  const unique = [...events, ...repos]
-    .sort((a, b) => b.ts.localeCompare(a.ts))
+  // Prefer enriched event cards when the same PR also appears in search.
+  return [...events, ...repos, ...prs, ...issues]
     .filter((note) => {
       if (seen.has(note.url)) return false;
       seen.add(note.url);
       return true;
-    });
-  return unique.slice(0, MAX_ITEMS);
+    })
+    .sort((a, b) => b.ts.localeCompare(a.ts) || a.url.localeCompare(b.url));
 }

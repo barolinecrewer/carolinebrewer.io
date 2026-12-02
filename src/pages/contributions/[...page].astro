@@ -1,0 +1,34 @@
+---
+import type { GetStaticPaths, Page } from 'astro';
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Feed from '../../components/Feed.astro';
+import Footer from '../../components/Footer.astro';
+import { fetchFieldNotes, type FieldNote } from '../../lib/github';
+
+export const getStaticPaths = (async ({ paginate }) => {
+  const items = await fetchFieldNotes('barolinecrewer');
+  return paginate(items, { pageSize: 12 });
+}) satisfies GetStaticPaths;
+
+interface Props {
+  page: Page<FieldNote>;
+}
+
+const { page } = Astro.props;
+---
+
+<Layout title={`Field Notes · Page ${page.currentPage} | Caroline Brewer`}>
+  <Header />
+  <main class="feed-main">
+    <Feed items={page.data} heading="h1" />
+    {page.lastPage > 1 && (
+      <nav class="feed-nav" aria-label="Field Notes pages">
+        {page.url.prev && <a rel="prev" href={page.url.prev}>Previous page</a>}
+        <span>Page {page.currentPage} of {page.lastPage}</span>
+        {page.url.next && <a rel="next" href={page.url.next}>Next page</a>}
+      </nav>
+    )}
+  </main>
+  <Footer />
+</Layout>

@@ -4,12 +4,13 @@ import type { FieldNote } from '../lib/github';
 
 interface Props {
   items: FieldNote[];
+  heading?: 'h1' | 'h2';
 }
 
-const { items = [] } = Astro.props;
+const { items = [], heading: Heading = 'h2' } = Astro.props;
 ---
 
-<h2 class="feed-title">Field Notes</h2>
+<Heading class="feed-title">Field Notes</Heading>
 
 {items.length === 0 ? (
   <p class="feed-empty">Nothing in this pile yet. Milo is looking into it.</p>
