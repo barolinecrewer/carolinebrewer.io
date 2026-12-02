@@ -206,6 +206,25 @@ main { flex: 1; }
   color: var(--v2-ink-muted);
 }
 .feed-nav a { color: var(--cobalt); }
+.feed-pagination {
+  align-items: center;
+  justify-content: space-between;
+}
+.feed-pagination button {
+  border: 0;
+  padding: var(--space-2) 0;
+  background: transparent;
+  color: var(--cobalt);
+  font: inherit;
+  cursor: pointer;
+}
+.feed-pagination button:disabled {
+  color: var(--v2-ink-muted);
+  cursor: default;
+}
+.feed-pagination button span {
+  font-size: 1.25em;
+}
 
 /* ---------- badge ---------- */
 .badge {

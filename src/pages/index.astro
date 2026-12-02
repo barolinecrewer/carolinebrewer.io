@@ -6,15 +6,54 @@ import Feed from '../components/Feed.astro';
 import Footer from '../components/Footer.astro';
 import { fetchFieldNotes, HOMEPAGE_NOTES } from '../lib/github';
 
-const items = (await fetchFieldNotes('barolinecrewer')).slice(0, HOMEPAGE_NOTES);
+const items = await fetchFieldNotes('barolinecrewer');
+const pages = Array.from(
+  { length: Math.max(1, Math.ceil(items.length / HOMEPAGE_NOTES)) },
+  (_, index) => items.slice(index * HOMEPAGE_NOTES, (index + 1) * HOMEPAGE_NOTES),
+);
 ---
 
 <Layout>
   <Header />
   <Hero />
   <main class="feed-main">
-    <Feed items={items} />
-    <p class="feed-nav"><a href="/contributions/">Browse all Field Notes</a></p>
+    {pages.map((pageItems, index) => (
+      <section class="feed-page" data-feed-page={index} hidden={index !== 0}>
+        <Feed items={pageItems} />
+      </section>
+    ))}
+    {pages.length > 1 && (
+      <nav class="feed-nav feed-pagination" aria-label="Field Notes pages">
+        <button type="button" data-feed-prev aria-label="Previous Field Notes page" disabled>
+          <span aria-hidden="true">←</span> Previous
+        </button>
+        <span data-feed-status aria-live="polite">Page 1 of {pages.length}</span>
+        <button type="button" data-feed-next aria-label="Next Field Notes page">
+          Next <span aria-hidden="true">→</span>
+        </button>
+      </nav>
+    )}
   </main>
   <Footer />
 </Layout>
+
+<script>
+  const pages = Array.from(document.querySelectorAll<HTMLElement>('[data-feed-page]'));
+  const previous = document.querySelector<HTMLButtonElement>('[data-feed-prev]');
+  const next = document.querySelector<HTMLButtonElement>('[data-feed-next]');
+  const status = document.querySelector<HTMLElement>('[data-feed-status]');
+  let current = 0;
+
+  function showPage(index: number) {
+    current = index;
+    pages.forEach((page, pageIndex) => {
+      page.hidden = pageIndex !== current;
+    });
+    if (previous) previous.disabled = current === 0;
+    if (next) next.disabled = current === pages.length - 1;
+    if (status) status.textContent = `Page ${current + 1} of ${pages.length}`;
+  }
+
+  previous?.addEventListener('click', () => showPage(current - 1));
+  next?.addEventListener('click', () => showPage(current + 1));
+</script>
