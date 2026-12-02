@@ -8,6 +8,8 @@ const home = page('/');
 const homeCards = cards(home);
 assert.match(home, /data-feed-prev/);
 assert.match(home, /data-feed-next/);
+assert.match(home, /<nav class="feed-nav feed-pagination"[^>]*hidden/);
+assert.match(home, /<noscript>[\s\S]*href=\"\/contributions\/\"[\s\S]*<\/noscript>/);
 assert.match(home, /data-feed-status[^>]*aria-live="polite"|aria-live="polite"[^>]*data-feed-status/);
 assert.equal((home.match(/data-feed-page="\d+"/g) ?? []).length, Math.ceil(homeCards.length / 8));
 

@@ -23,15 +23,20 @@ const pages = Array.from(
       </section>
     ))}
     {pages.length > 1 && (
-      <nav class="feed-nav feed-pagination" aria-label="Field Notes pages">
-        <button type="button" data-feed-prev aria-label="Previous Field Notes page" disabled>
-          <span aria-hidden="true">←</span> Previous
-        </button>
-        <span data-feed-status aria-live="polite">Page 1 of {pages.length}</span>
-        <button type="button" data-feed-next aria-label="Next Field Notes page">
-          Next <span aria-hidden="true">→</span>
-        </button>
-      </nav>
+      <>
+        <noscript>
+          <p class="feed-nav"><a href="/contributions/">Browse all Field Notes</a></p>
+        </noscript>
+        <nav class="feed-nav feed-pagination" aria-label="Field Notes pages" hidden>
+          <button type="button" data-feed-prev aria-label="Previous Field Notes page" disabled>
+            <span aria-hidden="true">←</span> Previous
+          </button>
+          <span data-feed-status aria-live="polite">Page 1 of {pages.length}</span>
+          <button type="button" data-feed-next aria-label="Next Field Notes page">
+            Next <span aria-hidden="true">→</span>
+          </button>
+        </nav>
+      </>
     )}
   </main>
   <Footer />
@@ -42,6 +47,7 @@ const pages = Array.from(
   const previous = document.querySelector<HTMLButtonElement>('[data-feed-prev]');
   const next = document.querySelector<HTMLButtonElement>('[data-feed-next]');
   const status = document.querySelector<HTMLElement>('[data-feed-status]');
+  const pagination = document.querySelector<HTMLElement>('.feed-pagination');
   let current = 0;
 
   function showPage(index: number) {
@@ -52,8 +58,14 @@ const pages = Array.from(
     if (previous) previous.disabled = current === 0;
     if (next) next.disabled = current === pages.length - 1;
     if (status) status.textContent = `Page ${current + 1} of ${pages.length}`;
+    const heading = pages[current]?.querySelector<HTMLElement>('.feed-title');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
   }
 
   previous?.addEventListener('click', () => showPage(current - 1));
   next?.addEventListener('click', () => showPage(current + 1));
+  if (previous && next && pagination) pagination.hidden = false;
 </script>

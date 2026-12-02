@@ -210,6 +210,7 @@ main { flex: 1; }
   align-items: center;
   justify-content: space-between;
 }
+.feed-pagination[hidden] { display: none; }
 .feed-pagination button {
   border: 0;
   padding: var(--space-2) 0;
