@@ -4,6 +4,7 @@ import Header from '../components/Header.astro';
 import Hero from '../components/Hero.astro';
 import Feed from '../components/Feed.astro';
 import Footer from '../components/Footer.astro';
+import Icon from '../components/Icon.astro';
 import { fetchFieldNotes, HOMEPAGE_NOTES } from '../lib/github';
 
 const items = await fetchFieldNotes('barolinecrewer');
@@ -29,11 +30,11 @@ const pages = Array.from(
         </noscript>
         <nav class="feed-nav feed-pagination" aria-label="Field Notes pages" hidden>
           <button type="button" data-feed-prev aria-label="Previous Field Notes page" disabled>
-            <span aria-hidden="true">←</span> Previous
+            <Icon name="arrow-left" size={20} />
           </button>
           <span data-feed-status aria-live="polite">Page 1 of {pages.length}</span>
           <button type="button" data-feed-next aria-label="Next Field Notes page">
-            Next <span aria-hidden="true">→</span>
+            <Icon name="arrow-right" size={20} />
           </button>
         </nav>
       </>

@@ -208,23 +208,48 @@ main { flex: 1; }
 .feed-nav a { color: var(--cobalt); }
 .feed-pagination {
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: 0;
+  padding-top: var(--space-5);
+  border-top: var(--border-hairline) solid var(--border-subtle);
 }
 .feed-pagination[hidden] { display: none; }
 .feed-pagination button {
-  border: 0;
-  padding: var(--space-2) 0;
-  background: transparent;
-  color: var(--cobalt);
-  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: var(--border-medium) solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--text-muted);
   cursor: pointer;
 }
+.feed-pagination [data-feed-prev]:hover:enabled {
+  background-color: var(--border-strong);
+  color: var(--text-inverse);
+}
+.feed-pagination [data-feed-next] {
+  border-color: transparent;
+  background-color: var(--cobalt);
+  color: var(--text-inverse);
+}
+.feed-pagination [data-feed-next]:hover:enabled {
+  background-color: var(--cobalt-dark);
+}
 .feed-pagination button:disabled {
-  color: var(--v2-ink-muted);
+  border-color: var(--border-subtle);
+  background-color: transparent;
+  color: var(--text-muted);
   cursor: default;
 }
-.feed-pagination button span {
-  font-size: 1.25em;
+.feed-pagination [data-feed-status] {
+  font: var(--type-stamp);
+  letter-spacing: var(--tracking-stamp);
+  text-transform: uppercase;
 }
 
 /* ---------- badge ---------- */
